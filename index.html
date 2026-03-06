@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>将棋 Web AI App Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --board-bg: #e3c16f;
+            --cell-border: #4a3721;
+            --last-move-bg: rgba(255, 255, 0, 0.4);
+            --valid-move-bg: rgba(0, 255, 0, 0.2);
+            --selected-bg: rgba(255, 165, 0, 0.5);
+        }
+
+        body {
+            background-color: #f3f4f6;
+            font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 10px;
+        }
+
+        .shogi-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+            width: 100%;
+            max-width: 1100px;
+        }
+
+        @media (min-width: 1024px) {
+            .shogi-container {
+                flex-direction: row;
+                align-items: flex-start;
+                justify-content: center;
+            }
+        }
+
+        .board-wrapper {
+            background-color: #8b5a2b;
+            padding: 8px;
+            border-radius: 4px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .board {
+            display: grid;
+            grid-template-columns: repeat(9, 1fr);
+            grid-template-rows: repeat(9, 1fr);
+            background-color: var(--board-bg);
+            border: 2px solid var(--cell-border);
+            width: min(95vw, 550px);
+            height: min(95vw, 550px);
+        }
+
+        .cell {
+            border: 0.5px solid var(--cell-border);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .cell.selected { background-color: var(--selected-bg); }
+        .cell.last-move { background-color: var(--last-move-bg); }
+        .cell.valid-move::after {
+            content: '';
+            width: 30%;
+            height: 30%;
+            background-color: var(--valid-move-bg);
+            border: 2px solid rgba(0, 128, 0, 0.5);
+            border-radius: 50%;
+            position: absolute;
+            z-index: 5;
+        }
+
+        .piece {
+            width: 90%;
+            height: 90%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: min(7vw, 36px);
+            font-weight: bold;
+            z-index: 10;
+            transition: transform 0.2s;
+        }
+
+        .piece.sente { color: #1a1a1a; }
+        .piece.gote { color: #1a1a1a; transform: rotate(180deg); }
+        .piece.promoted { color: #e11d48; }
+
+        .stand {
+            background-color: #d2b48c;
+            border: 3px solid #8b5a2b;
+            padding: 10px;
+            border-radius: 8px;
+            width: 160px;
+            min-height: 120px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-content: flex-start;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .stand-title {
+            width: 100%;
+            font-weight: bold;
+            font-size: 14px;
+            margin-bottom: 5px;
+            text-align: center;
+            color: #4a3721;
+            border-bottom: 1px solid rgba(139, 90, 43, 0.3);
+        }
+
+        .captured-piece {
+            font-size: 28px;
+            cursor: pointer;
+            width: 45px;
+            height: 45px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: rgba(255,255,255,0.4);
+            border: 1px solid rgba(0,0,0,0.1);
+            border-radius: 4px;
+            position: relative;
+        }
+
+        .captured-piece.selected { background: orange; border-color: darkorange; }
+        
+        .captured-count {
+            position: absolute;
+            bottom: -4px;
+            right: -4px;
+            background: #4a3721;
+            color: white;
+            font-size: 11px;
+            min-width: 16px;
+            height: 16px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-radius: 50%;
+        }
+
+        #promotion-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(2px);
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        .level-btn {
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+            border: 2px solid transparent;
+        }
+        .level-btn.active {
+            background-color: #8b5a2b;
+            color: white;
+            border-color: #4a3721;
+        }
+    </style>
+</head>
+<body>
+
+    <h1 class="text-2xl md:text-4xl font-black mb-2 text-amber-900 drop-shadow-sm">将棋 Web AI App Pro</h1>
+    
+    <div class="flex flex-wrap justify-center items-center gap-4 mb-4 bg-white p-3 rounded-xl shadow-sm">
+        <div class="flex items-center gap-2 border-r pr-4">
+            <span class="font-bold text-gray-600">対戦モード:</span>
+            <select id="mode-select" class="p-1 border rounded bg-gray-50 font-bold">
+                <option value="pvc">人間 vs CPU</option>
+                <option value="pvp">人間 vs 人間</option>
+            </select>
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="font-bold text-gray-600">CPUレベル:</span>
+            <div class="flex gap-1" id="level-selector">
+                <div class="level-btn bg-green-100 text-green-700 active" data-level="1">初級</div>
+                <div class="level-btn bg-yellow-100 text-yellow-700" data-level="2">中級</div>
+                <div class="level-btn bg-red-100 text-red-700" data-level="3">上級</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="status" class="mb-4 px-6 py-2 bg-white rounded-full shadow-md text-lg font-bold text-gray-700 transition-all">
+        先手の番です
+    </div>
+
+    <div class="shogi-container">
+        <!-- 後手 持ち駒 -->
+        <div class="flex flex-col items-center">
+            <div id="gote-stand" class="stand">
+                <div class="stand-title">☖ 後手 持ち駒</div>
+            </div>
+        </div>
+
+        <!-- 将棋盤 -->
+        <div class="board-wrapper">
+            <div id="board" class="board"></div>
+        </div>
+
+        <!-- 先手 持ち駒 -->
+        <div class="flex flex-col items-center">
+            <div id="sente-stand" class="stand">
+                <div class="stand-title">☗ 先手 持ち駒</div>
+            </div>
+            <button onclick="initGame()" class="mt-4 px-4 py-2 bg-gray-200 hover:bg-gray-300 rounded font-bold text-gray-700 transition">投了 / リセット</button>
+        </div>
+    </div>
+
+    <!-- 成り選択モーダル -->
+    <div id="promotion-modal">
+        <div class="modal-content">
+            <h2 class="text-2xl font-bold mb-6 text-gray-800">成りますか？</h2>
+            <div class="flex gap-4 justify-center">
+                <button id="promote-yes" class="bg-rose-600 text-white px-8 py-3 rounded-lg font-bold text-xl hover:bg-rose-700 transition">成る</button>
+                <button id="promote-no" class="bg-gray-500 text-white px-8 py-3 rounded-lg font-bold text-xl hover:bg-gray-600 transition">成らない</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 定数定義
+        const PIECES_DEF = {
+            'FU': { label: '歩', pLabel: 'と', canP: true, value: 100, moves: [[-1, 0]] },
+            'KY': { label: '香', pLabel: '杏', canP: true, value: 300, sliding: [[-1, 0]] },
+            'KE': { label: '桂', pLabel: '圭', canP: true, value: 400, moves: [[-2, -1], [-2, 1]] },
+            'GI': { label: '銀', pLabel: '全', canP: true, value: 500, moves: [[-1, -1], [-1, 0], [-1, 1], [1, -1], [1, 1]] },
+            'KI': { label: '金', pLabel: '', canP: false, value: 600, moves: [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0]] },
+            'KA': { label: '角', pLabel: '馬', canP: true, value: 800, sliding: [[1, 1], [1, -1], [-1, 1], [-1, -1]] },
+            'HI': { label: '飛', pLabel: '竜', canP: true, value: 1000, sliding: [[1, 0], [-1, 0], [0, 1], [0, -1]] },
+            'OU': { label: '玉', pLabel: '', canP: false, value: 30000, moves: [[1, 1], [1, 0], [1, -1], [0, 1], [0, -1], [-1, 1], [-1, 0], [-1, -1]] }
+        };
+
+        const GOLD_MOVES = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0]];
+
+        // 盤面位置価値 (PST) - 簡易版
+        // 敵陣に近いほど、または中央に近いほど価値を高める
+        const PST = {
+            'FU': [
+                [10, 10, 10, 10, 10, 10, 10, 10, 10],
+                [ 5,  5,  5,  5,  5,  5,  5,  5,  5],
+                [ 2,  2,  2,  2,  2,  2,  2,  2,  2],
+                [ 0,  0,  0,  0,  0,  0,  0,  0,  0],
+                [ 0,  0,  0,  0,  0,  0,  0,  0,  0],
+                [ 0,  0,  0,  0,  0,  0,  0,  0,  0],
+                [ 0,  0,  0,  0,  0,  0,  0,  0,  0],
+                [ 0,  0,  0,  0,  0,  0,  0,  0,  0],
+                [ 0,  0,  0,  0,  0,  0,  0,  0,  0]
+            ]
+        };
+
+        // グローバル変数
+        let board = [];
+        let turn = 'sente';
+        let selected = null;
+        let captured = { sente: {}, gote: {} };
+        let lastMove = null;
+        let isAiThinking = false;
+        let aiLevel = 1;
+
+        /**
+         * 初期化
+         */
+        function initGame() {
+            board = Array(9).fill(null).map(() => Array(9).fill(null));
+            captured = { sente: {}, gote: {} };
+            turn = 'sente';
+            lastMove = null;
+            selected = null;
+            isAiThinking = false;
+
+            const setupRows = ['KY','KE','GI','KI','OU','KI','GI','KE','KY'];
+            for(let j=0; j<9; j++) {
+                board[0][j] = { type: setupRows[j], owner: 'gote', promoted: false };
+                board[2][j] = { type: 'FU', owner: 'gote', promoted: false };
+                board[8][j] = { type: setupRows[8-j], owner: 'sente', promoted: false };
+                board[6][j] = { type: 'FU', owner: 'sente', promoted: false };
+            }
+            board[1][1] = { type: 'HI', owner: 'gote', promoted: false };
+            board[1][7] = { type: 'KA', owner: 'gote', promoted: false };
+            board[7][1] = { type: 'KA', owner: 'sente', promoted: false };
+            board[7][7] = { type: 'HI', owner: 'sente', promoted: false };
+
+            render();
+        }
+
+        /**
+         * 描画
+         */
+        function render() {
+            const boardEl = document.getElementById('board');
+            boardEl.innerHTML = '';
+            
+            const validMoves = selected ? getValidMoves(selected, board, captured) : [];
+
+            for (let y = 0; y < 9; y++) {
+                for (let x = 0; x < 9; x++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    if (selected && selected.type === 'board' && selected.y === y && selected.x === x) cell.classList.add('selected');
+                    if (lastMove && lastMove.y === y && lastMove.x === x) cell.classList.add('last-move');
+
+                    const p = board[y][x];
+                    if (p) {
+                        const pEl = document.createElement('div');
+                        pEl.className = `piece ${p.owner} ${p.promoted ? 'promoted' : ''}`;
+                        pEl.innerText = p.promoted ? PIECES_DEF[p.type].pLabel : PIECES_DEF[p.type].label;
+                        cell.appendChild(pEl);
+                    }
+
+                    if (validMoves.some(m => m.y === y && m.x === x)) {
+                        cell.classList.add('valid-move');
+                    }
+
+                    cell.onclick = () => { if(!isAiThinking) handleCellClick(y, x); };
+                    boardEl.appendChild(cell);
+                }
+            }
+            renderStand('sente');
+            renderStand('gote');
+            updateStatus();
+        }
+
+        function renderStand(owner) {
+            const el = document.getElementById(`${owner}-stand`);
+            while (el.children.length > 1) el.removeChild(el.lastChild);
+            
+            Object.keys(captured[owner]).sort().forEach(type => {
+                const count = captured[owner][type];
+                if (count <= 0) return;
+                const pEl = document.createElement('div');
+                pEl.className = `captured-piece ${owner} ${selected && selected.type === 'stand' && selected.pieceType === type && selected.owner === owner ? 'selected' : ''}`;
+                pEl.innerText = PIECES_DEF[type].label;
+                if (count > 1) {
+                    const cnt = document.createElement('span');
+                    cnt.className = 'captured-count';
+                    cnt.innerText = count;
+                    pEl.appendChild(cnt);
+                }
+                pEl.onclick = (e) => { e.stopPropagation(); if(!isAiThinking) handleStandClick(owner, type); };
+                el.appendChild(pEl);
+            });
+        }
+
+        function updateStatus() {
+            const statusEl = document.getElementById('status');
+            if (isAiThinking) {
+                statusEl.innerText = "CPU思考中...";
+                statusEl.className = "mb-4 px-6 py-2 rounded-full shadow-md text-lg font-bold text-white bg-indigo-600 animate-pulse";
+            } else {
+                statusEl.innerText = (turn === 'sente' ? "先手の番です" : "後手の番です");
+                statusEl.className = `mb-4 px-6 py-2 rounded-full shadow-md text-lg font-bold ${turn === 'sente' ? 'text-amber-800 bg-amber-50' : 'text-gray-800 bg-gray-100'}`;
+            }
+        }
+
+        /**
+         * 操作処理
+         */
+        function handleCellClick(y, x) {
+            if (selected) {
+                const moves = getValidMoves(selected, board, captured);
+                if (moves.some(m => m.y === y && m.x === x)) {
+                    executeMove(selected, y, x);
+                    return;
+                }
+            }
+            const p = board[y][x];
+            if (p && p.owner === turn) {
+                selected = { type: 'board', y, x };
+            } else {
+                selected = null;
+            }
+            render();
+        }
+
+        function handleStandClick(owner, type) {
+            if (owner !== turn) return;
+            if (selected && selected.type === 'stand' && selected.pieceType === type) {
+                selected = null;
+            } else {
+                selected = { type: 'stand', owner, pieceType: type };
+            }
+            render();
+        }
+
+        /**
+         * 移動ロジック
+         */
+        function getValidMoves(sel, b, caps) {
+            const results = [];
+            if (sel.type === 'board') {
+                const p = b[sel.y][sel.x];
+                if(!p) return [];
+                const def = PIECES_DEF[p.type];
+                const dir = (p.owner === 'sente' ? 1 : -1);
+
+                if (p.promoted) {
+                    if (p.type === 'KA') {
+                        results.push(...scanSliding(sel.y, sel.x, [[1,1],[1,-1],[-1,1],[-1,-1]], p.owner, b));
+                        results.push(...scanSteps(sel.y, sel.x, [[1,0],[-1,0],[0,1],[0,-1]], p.owner, 1, b));
+                    } else if (p.type === 'HI') {
+                        results.push(...scanSliding(sel.y, sel.x, [[1,0],[-1,0],[0,1],[0,-1]], p.owner, b));
+                        results.push(...scanSteps(sel.y, sel.x, [[1,1],[1,-1],[-1,1],[-1,-1]], p.owner, 1, b));
+                    } else {
+                        results.push(...scanSteps(sel.y, sel.x, GOLD_MOVES, p.owner, dir, b));
+                    }
+                } else {
+                    if (def.moves) results.push(...scanSteps(sel.y, sel.x, def.moves, p.owner, dir, b));
+                    if (def.sliding) results.push(...scanSliding(sel.y, sel.x, def.sliding, p.owner, b, dir));
+                }
+            } else {
+                for (let y = 0; y < 9; y++) {
+                    for (let x = 0; x < 9; x++) {
+                        if (!b[y][x] && canDrop(sel.pieceType, y, x, sel.owner, b)) {
+                            results.push({ y, x });
+                        }
+                    }
+                }
+            }
+            return results;
+        }
+
+        function scanSteps(y, x, offsets, owner, dir, b) {
+            const found = [];
+            offsets.forEach(off => {
+                const ny = y + (off[0] * dir);
+                const nx = x + (off[1] * (owner === 'sente' ? 1 : -1));
+                if (ny >= 0 && ny < 9 && nx >= 0 && nx < 9) {
+                    if (!b[ny][nx] || b[ny][nx].owner !== owner) found.push({ y: ny, x: nx });
+                }
+            });
+            return found;
+        }
+
+        function scanSliding(y, x, dirs, owner, b, dirScale = 1) {
+            const found = [];
+            dirs.forEach(d => {
+                const vy = d[0] * dirScale;
+                const vx = d[1] * (owner === 'sente' ? 1 : -1);
+                let ny = y + vy, nx = x + vx;
+                while (ny >= 0 && ny < 9 && nx >= 0 && nx < 9) {
+                    if (!b[ny][nx]) {
+                        found.push({ y: ny, x: nx });
+                    } else {
+                        if (b[ny][nx].owner !== owner) found.push({ y: ny, x: nx });
+                        break;
+                    }
+                    ny += vy; nx += vx;
+                }
+            });
+            return found;
+        }
+
+        function canDrop(type, y, x, owner, b) {
+            if (type === 'FU' || type === 'KY') {
+                if (owner === 'sente' && y === 0) return false;
+                if (owner === 'gote' && y === 8) return false;
+            }
+            if (type === 'KE') {
+                if (owner === 'sente' && y <= 1) return false;
+                if (owner === 'gote' && y >= 7) return false;
+            }
+            if (type === 'FU') {
+                for (let row = 0; row < 9; row++) {
+                    const p = b[row][x];
+                    if (p && p.type === 'FU' && !p.promoted && p.owner === owner) return false;
+                }
+            }
+            return true;
+        }
+
+        async function executeMove(sel, ty, tx) {
+            let moveInfo = { from: {...sel}, to: {y: ty, x: tx}, promoted: false };
+            
+            if (sel.type === 'board') {
+                const p = board[sel.y][sel.x];
+                const target = board[ty][tx];
+                
+                if (target) {
+                    const originalType = target.type;
+                    captured[turn][originalType] = (captured[turn][originalType] || 0) + 1;
+                    if (originalType === 'OU') {
+                        render();
+                        setTimeout(() => {
+                            alert(`${turn === 'sente' ? '先手' : '後手'}の勝利です！`);
+                            initGame();
+                        }, 100);
+                        return;
+                    }
+                }
+
+                const inZone = (turn === 'sente' ? (ty <= 2 || sel.y <= 2) : (ty >= 6 || sel.y >= 6));
+                let willPromote = p.promoted;
+                
+                if (!p.promoted && PIECES_DEF[p.type].canP && inZone) {
+                    const force = (p.type === 'FU' || p.type === 'KY') && (turn === 'sente' ? ty === 0 : ty === 8) ||
+                                 (p.type === 'KE') && (turn === 'sente' ? ty <= 1 : ty >= 7);
+                    
+                    if (force) {
+                        willPromote = true;
+                    } else if (isAiThinking || (turn === 'gote' && document.getElementById('mode-select').value === 'pvc')) {
+                        // AIは価値が上がれば成る
+                        willPromote = true; 
+                    } else {
+                        willPromote = await showPromoteModal();
+                    }
+                }
+                board[ty][tx] = { ...p, promoted: willPromote };
+                board[sel.y][sel.x] = null;
+            } else {
+                board[ty][tx] = { type: sel.pieceType, owner: turn, promoted: false };
+                captured[turn][sel.pieceType]--;
+            }
+
+            lastMove = { y: ty, x: tx };
+            turn = (turn === 'sente' ? 'gote' : 'sente');
+            selected = null;
+            render();
+
+            if (turn === 'gote' && !isAiThinking && document.getElementById('mode-select').value === 'pvc') {
+                isAiThinking = true;
+                updateStatus();
+                // 思考時間をレベルによって変える
+                const delay = aiLevel === 1 ? 500 : 800;
+                setTimeout(startAiProcess, delay);
+            }
+        }
+
+        /**
+         * AI 思考エンジン
+         */
+        function startAiProcess() {
+            const bestMove = getBestMove(board, captured, turn, aiLevel);
+            if (bestMove) {
+                executeMove(bestMove.from, bestMove.to.y, bestMove.to.x);
+            } else {
+                alert("詰みです。先手の勝利！");
+                initGame();
+            }
+            isAiThinking = false;
+            render();
+        }
+
+        // 簡易評価関数
+        function evaluateBoard(b, caps) {
+            let score = 0;
+            for (let y = 0; y < 9; y++) {
+                for (let x = 0; x < 9; x++) {
+                    const p = b[y][x];
+                    if (p) {
+                        let val = PIECES_DEF[p.type].value;
+                        if (p.promoted) val *= 1.3;
+                        
+                        // PST加算 (歩のみ例)
+                        if (p.type === 'FU' && !p.promoted) {
+                            const pstY = p.owner === 'sente' ? y : 8 - y;
+                            val += PST['FU'][pstY][x];
+                        }
+
+                        score += (p.owner === 'gote' ? val : -val);
+                    }
+                }
+            }
+            // 持ち駒の評価
+            const capValue = { FU: 110, KY: 330, KE: 440, GI: 550, KI: 650, KA: 900, HI: 1100 };
+            for (let type in caps.gote) score += (caps.gote[type] || 0) * capValue[type];
+            for (let type in caps.sente) score -= (caps.sente[type] || 0) * capValue[type];
+            
+            return score;
+        }
+
+        // 合法手生成
+        function getAllMoves(b, caps, player) {
+            const moves = [];
+            for (let y = 0; y < 9; y++) {
+                for (let x = 0; x < 9; x++) {
+                    const p = b[y][x];
+                    if (p && p.owner === player) {
+                        const mvs = getValidMoves({type: 'board', y, x}, b, caps);
+                        mvs.forEach(m => moves.push({from: {type: 'board', y, x}, to: m}));
+                    }
+                }
+            }
+            Object.keys(caps[player]).forEach(type => {
+                if (caps[player][type] > 0) {
+                    const drops = getValidMoves({type: 'stand', owner: player, pieceType: type}, b, caps);
+                    drops.forEach(d => moves.push({from: {type: 'stand', owner: player, pieceType: type}, to: d}));
+                }
+            });
+            return moves;
+        }
+
+        // AIのメインロジック (Minimax + Alpha-Beta)
+        function getBestMove(currentBoard, currentCaps, player, level) {
+            const moves = getAllMoves(currentBoard, currentCaps, player);
+            if (moves.length === 0) return null;
+
+            // レベル1: ほぼランダム(価値の高い駒を取る程度)
+            if (level === 1) {
+                moves.forEach(m => {
+                    const target = currentBoard[m.to.y][m.to.x];
+                    m.score = (target ? PIECES_DEF[target.type].value : 0) + Math.random() * 50;
+                });
+                return moves.sort((a,b) => b.score - a.score)[0];
+            }
+
+            // レベル2 & 3: Alpha-Beta探索
+            const depth = level === 2 ? 2 : 3;
+            let bestVal = -Infinity;
+            let bestMove = moves[Math.floor(Math.random() * moves.length)];
+
+            // 探索効率化のためのソート (駒を取る手を優先)
+            moves.sort((a,b) => {
+                const ta = currentBoard[a.to.y][a.to.x];
+                const tb = currentBoard[b.to.y][b.to.x];
+                return (tb ? PIECES_DEF[tb.type].value : 0) - (ta ? PIECES_DEF[ta.type].value : 0);
+            });
+
+            for (let move of moves) {
+                const nextData = simulateMove(currentBoard, currentCaps, move, player);
+                // レベル3のみ静止探索を呼ぶ想定(ここでは簡易化のため共通のdepth探索)
+                const val = -alphaBeta(nextData.board, nextData.caps, depth - 1, -Infinity, Infinity, player === 'gote' ? 'sente' : 'gote');
+                
+                if (val > bestVal) {
+                    bestVal = val;
+                    bestMove = move;
+                }
+            }
+            return bestMove;
+        }
+
+        function alphaBeta(b, caps, depth, alpha, beta, player) {
+            if (depth === 0) return (player === 'gote' ? 1 : -1) * evaluateBoard(b, caps);
+
+            const moves = getAllMoves(b, caps, player);
+            if (moves.length === 0) return -20000; // 詰み
+
+            let maxVal = -Infinity;
+            for (let move of moves) {
+                const next = simulateMove(b, caps, move, player);
+                const val = -alphaBeta(next.board, next.caps, depth - 1, -beta, -alpha, player === 'gote' ? 'sente' : 'gote');
+                maxVal = Math.max(maxVal, val);
+                alpha = Math.max(alpha, val);
+                if (beta <= alpha) break;
+            }
+            return maxVal;
+        }
+
+        function simulateMove(b, caps, move, player) {
+            const newBoard = b.map(row => [...row]);
+            const newCaps = { sente: {...caps.sente}, gote: {...caps.gote} };
+            
+            if (move.from.type === 'board') {
+                const p = newBoard[move.from.y][move.from.x];
+                const target = newBoard[move.to.y][move.to.x];
+                if (target) {
+                    newCaps[player][target.type] = (newCaps[player][target.type] || 0) + 1;
+                }
+                // AIは単純化のため、成れるなら常に成るとして計算
+                const inZone = (player === 'sente' ? move.to.y <= 2 : move.to.y >= 6);
+                const canP = PIECES_DEF[p.type].canP;
+                newBoard[move.to.y][move.to.x] = { ...p, promoted: p.promoted || (canP && inZone) };
+                newBoard[move.from.y][move.from.x] = null;
+            } else {
+                newBoard[move.to.y][move.to.x] = { type: move.from.pieceType, owner: player, promoted: false };
+                newCaps[player][move.from.pieceType]--;
+            }
+            return { board: newBoard, caps: newCaps };
+        }
+
+        /**
+         * モーダル
+         */
+        function showPromoteModal() {
+            return new Promise(resolve => {
+                const m = document.getElementById('promotion-modal');
+                m.style.display = 'flex';
+                document.getElementById('promote-yes').onclick = () => { m.style.display = 'none'; resolve(true); };
+                document.getElementById('promote-no').onclick = () => { m.style.display = 'none'; resolve(false); };
+            });
+        }
+
+        // イベント設定
+        document.querySelectorAll('.level-btn').forEach(btn => {
+            btn.onclick = () => {
+                document.querySelectorAll('.level-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                aiLevel = parseInt(btn.dataset.level);
+            };
+        });
+
+        window.onload = initGame;
+    </script>
+</body>
+</html>
+
